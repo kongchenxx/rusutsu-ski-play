@@ -64,6 +64,7 @@ button.sub{font-size:17px;opacity:.9}
 #touch #t-view{position:absolute;right:70px;top:110px;width:44px;height:44px;font-size:14px}
 #touch #t-pause{position:absolute;right:18px;top:110px;width:44px;height:44px;font-size:14px}
 #touch .thint{position:absolute;left:50%;bottom:132px;transform:translateX(-50%);font-size:13px;opacity:.55;letter-spacing:.2em;pointer-events:none;white-space:nowrap;animation:thf 1.2s 8s forwards}
+@media (max-aspect-ratio:3/4){.thint{bottom:auto;top:40vh;opacity:.95!important;text-shadow:0 1px 8px rgba(0,20,50,.85)}}
 @keyframes thf{to{opacity:0;visibility:hidden}}
 #touch.on~#hud #h-view,body.touchui #h-view{display:none}
 @media (max-width:600px){#hud .bl b{font-size:52px}#hud .tl b{font-size:20px}}
