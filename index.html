@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>留寿都 · Rusutsu</title>
+<meta name="claude:search" content="A 3D snowboarding game in the browser set on real terrain of a Hokkaido ski area, drawn entirely by code. You ride down real runs at low morning sun with cloud sea, snow-laden pines, cherry trees in the snow and falling petals, ride lifts, and switch time of day and weather. Similar to downhill ski or snowboard simulators.">
+<style>
+:root{--ink:#f3f1ec;--gold:#ffd9a0;--serif:"Songti SC","Noto Serif SC","STSong",serif}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b1118;color:var(--ink);font-family:var(--serif);overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.layer{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .6s}
+.layer.on{opacity:1}
+.layer.on .hit{pointer-events:auto}
+#title{display:flex;flex-direction:column;justify-content:space-between;padding:9vh 7vw 7vh;background:linear-gradient(90deg,rgba(6,12,20,.55),rgba(6,12,20,0) 62%)}
+#title small{letter-spacing:.35em;font-size:15px;opacity:.85}
+#title h1{font-size:min(15vw,112px);font-weight:400;margin:.12em 0 .1em;letter-spacing:.08em;text-shadow:0 2px 30px rgba(0,0,0,.35)}
+#title p{margin:0;font-size:17px;letter-spacing:.12em;opacity:.9}
+.btns{display:flex;gap:28px;align-items:baseline;flex-wrap:wrap}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;letter-spacing:.2em;padding:6px 0}
+button.big{font-size:26px;color:var(--gold)}
+button.big:hover,button.sub:hover{text-shadow:0 0 18px rgba(255,217,160,.8)}
+button.sub{font-size:17px;opacity:.9}
+.fine{font-size:12px;opacity:.6;letter-spacing:.08em;margin-top:18px;line-height:1.8}
+#hud .tl{position:absolute;left:28px;top:24px;border-left:1px solid rgba(255,255,255,.5);padding-left:12px;text-shadow:0 1px 8px rgba(0,0,0,.45)}
+#hud .tl small{font-size:12px;letter-spacing:.14em;opacity:.9}
+#hud .tl b{display:block;font-size:28px;font-weight:400;letter-spacing:.1em;margin:2px 0}
+#hud .tl span{display:block;font-size:12px;letter-spacing:.08em;opacity:.85;line-height:1.7}
+#hud .tr{position:absolute;right:28px;top:24px;text-align:right;text-shadow:0 1px 8px rgba(0,0,0,.45)}
+#hud .tr b{font-size:26px;font-weight:400;letter-spacing:.06em}
+#hud .tr span{display:block;font-size:12px;opacity:.85;letter-spacing:.2em}
+#hud .bl{position:absolute;left:28px;bottom:26px;text-shadow:0 1px 10px rgba(0,0,0,.45)}
+#hud .bl b{font-size:76px;font-weight:400;line-height:.9}
+#hud .bl span,#hud .br span{display:block;font-size:11px;letter-spacing:.4em;opacity:.85;margin-top:6px}
+#hud .br{position:absolute;right:28px;bottom:26px;text-align:right;text-shadow:0 1px 10px rgba(0,0,0,.45)}
+#hud .br b{font-size:34px;font-weight:400}
+#cue{position:absolute;left:50%;bottom:11vh;transform:translateX(-50%);font-size:15px;letter-spacing:.22em;padding:9px 22px;border:1px solid rgba(255,255,255,.45);border-radius:30px;background:rgba(10,18,28,.35);backdrop-filter:blur(6px);opacity:0;transition:opacity .3s;white-space:nowrap}
+#cue.on{opacity:1}
+#map,#pause{background:rgba(8,14,22,.82);backdrop-filter:blur(10px);display:flex;gap:26px;padding:5vh 4vw}
+#map h2,#pause h2{font-weight:400;letter-spacing:.2em;margin:0 0 4px;font-size:24px}
+#map .left{display:flex;flex-direction:column;gap:10px}
+#mapc{border-radius:10px;cursor:pointer;background:#16202b}
+#map .right{flex:1;min-width:220px;max-width:340px;display:flex;flex-direction:column}
+#plist{overflow:auto;flex:1;margin-top:10px;padding-right:8px}
+#plist div{padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.1);cursor:pointer;font-size:14px;letter-spacing:.06em;display:flex;justify-content:space-between;gap:8px}
+#plist div:hover{color:var(--gold)}
+#plist i{font-style:normal;opacity:.65;font-size:12px;white-space:nowrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}
+.legend{font-size:12px;opacity:.75;letter-spacing:.1em}
+#pause{flex-direction:column;justify-content:center;gap:14px;padding-left:9vw}
+#pause table{font-size:14px;letter-spacing:.08em;border-collapse:collapse;margin-top:10px}
+#pause td{padding:5px 22px 5px 0}
+#pause td:first-child{color:var(--gold)}
+#photo .ph{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 22px;border-radius:14px;background:rgba(10,18,28,.42);backdrop-filter:blur(6px);font-size:12px;letter-spacing:.08em;text-align:center;max-width:92vw}
+#photo .ph b{font-weight:400;font-size:15px;letter-spacing:.3em;color:var(--gold)}
+#steer{position:absolute;left:30%;right:30%;bottom:6px;height:2px;background:rgba(255,255,255,.25);opacity:0;transition:opacity .3s}
+#steer.on{opacity:1}#steer i{position:absolute;top:-4px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--gold)}
+#touch .tpad{position:absolute;right:18px;bottom:24px;display:grid;grid-template-columns:auto auto;gap:12px;align-items:end}
+#touch .tb{width:64px;height:64px;border-radius:50%;border:1px solid rgba(255,255,255,.55);background:rgba(10,18,28,.35);backdrop-filter:blur(6px);font-size:20px;letter-spacing:0;padding:0;touch-action:none;-webkit-user-select:none}
+#touch .tb:active{background:rgba(255,217,160,.35)}
+#touch .big2{grid-column:1/3;justify-self:end;width:84px;height:84px;font-size:24px;color:var(--gold)}
+#hud #h-view{font-size:12px;letter-spacing:.15em;opacity:.85;margin-top:6px;padding:6px 0;pointer-events:auto}
+#touch #t-view{position:absolute;right:70px;top:110px;width:44px;height:44px;font-size:14px}
+#touch #t-pause{position:absolute;right:18px;top:110px;width:44px;height:44px;font-size:14px}
+#touch .thint{position:absolute;left:50%;bottom:132px;transform:translateX(-50%);font-size:13px;opacity:.55;letter-spacing:.2em;pointer-events:none;white-space:nowrap;animation:thf 1.2s 8s forwards}
+@keyframes thf{to{opacity:0;visibility:hidden}}
+#touch.on~#hud #h-view,body.touchui #h-view{display:none}
+@media (max-width:600px){#hud .bl b{font-size:52px}#hud .tl b{font-size:20px}}
+#load{display:flex;align-items:flex-end;padding:8vh 7vw;font-size:14px;letter-spacing:.3em;background:#0b1118}
+#gh{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,16,28,.55);backdrop-filter:blur(3px);z-index:20;color:#fff}
+#gh.on{display:flex}
+#gh .card{max-width:460px;padding:26px 30px;border-radius:14px;background:rgba(12,22,36,.82);border:1px solid rgba(255,255,255,.18);line-height:1.9;font-size:15px}
+#gh b{color:var(--gold);font-weight:600}
+#gh .ok{margin-top:14px;text-align:center;opacity:.7;font-size:13px;letter-spacing:.15em}
+#chap{position:fixed;left:6vw;top:22vh;pointer-events:none;opacity:0;transition:opacity 1.6s ease;text-shadow:0 0 22px rgba(10,25,45,.6),0 1px 3px rgba(0,0,0,.45);z-index:5;color:#fff}
+#chap.on{opacity:1}
+#chap .n{font-size:13px;letter-spacing:.5em;opacity:.85;border-left:2px solid rgba(255,255,255,.7);padding-left:10px}
+#chap .t{font-size:clamp(28px,4.2vw,54px);letter-spacing:.22em;margin:10px 0 8px;font-weight:500}
+#chap .s{font-size:14px;letter-spacing:.3em;opacity:.8}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<section id="load" class="layer on">远山渐近…</section>
+
+<section id="title" class="layer">
+  <header>
+    <small>北海道 · 留寿都</small>
+    <h1>留寿都</h1>
+    <p>三座山，一直往下。</p>
+  </header>
+  <footer>
+    <div class="btns">
+      <button class="big hit" id="go">开始滑行</button>
+      <button class="sub hit" id="pick">选一条雪道</button>
+      <button class="sub hit" id="help">操作</button>
+    </div>
+    <div class="fine" id="stats"></div>
+  </footer>
+</section>
+
+<section id="hud" class="layer">
+  <div class="tl"><small id="h-alt"></small><b id="h-name"></b><span id="h-sub"></span></div>
+  <div class="tr"><b id="h-time"></b><span id="h-weather"></span><button class="sub hit" id="h-view">视角：追随视角</button></div>
+  <div class="bl"><b id="h-speed">0</b><span>KM / H</span></div>
+  <div class="br"><b id="h-drop">0</b><span>落差 M</span></div>
+  <div id="cue"></div>
+  <div id="chap"><div class="n"></div><div class="t"></div><div class="s"></div></div>
+  <div id="steer"><i></i></div>
+</section>
+
+<div id="gh"><div class="card"><div style="font-size:18px;margin-bottom:8px">只用一根手指 / 一个鼠标键</div><b>按住左右拖</b>　拖到哪儿就往哪儿拐，镜头先转过去，板子顺着弧线跟上<br><b>往上推，松手</b>　起跳（推得越久跳得越高）<br><b>往下拉</b>　刹车<br><b>空中左右拖</b>　转体，抓板自动做<br>速度自动控制，不按就顺着雪道滑<div class="ok">点一下开始</div></div></div>
+<section id="touch" class="layer">
+  <button class="tb hit" id="t-pause">Ⅱ</button><button class="tb hit" id="t-view">视</button>
+
+  <div class="thint">左右拖转弯 · 上推松手起跳 · 下拉刹车</div>
+</section>
+
+<section id="photo" class="layer">
+  <div class="ph"><b>拍照模式</b><span id="photo-k"></span><span>WASD 移动 · E C 上下 · Shift 快 · 拖动鼠标看 · 滚轮变焦 · F 滤镜 · G 景深 · [ ] 对焦 · R 对焦到人 · − = 光圈 · T X 时间天气 · P 退出</span></div>
+</section>
+
+<section id="map" class="layer">
+  <div class="left">
+    <h2>雪场地图</h2>
+    <canvas id="mapc" class="hit"></canvas>
+    <div class="legend"><span class="dot" style="background:#49b868"></span>初级　<span class="dot" style="background:#e0523f"></span>中级　<span class="dot" style="background:#111;border:1px solid #ddd"></span>高级 / 专家　<span class="dot" style="background:#e9a23b"></span>野雪　┄ 缆车</div>
+  </div>
+  <div class="right">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="legend">点一条雪道，从它的顶上出发</span><button class="sub hit" id="mapx">关闭</button></div>
+    <div id="plist" class="hit"></div>
+  </div>
+</section>
+
+<section id="pause" class="layer">
+  <h2>暂停</h2>
+  <div class="btns"><button class="big hit" id="resume">继续滑</button><button class="sub hit" id="p-map">雪场地图</button><button class="sub hit" id="p-top">回到雪道起点</button><button class="sub hit" id="p-photo">拍照模式</button><button class="sub hit" id="p-q">画质</button><button class="sub hit" id="p-mus">音乐</button><button class="sub hit" id="p-assist">操控：辅助</button></div>
+  <table>
+    <tr><td>A D　← →</td><td>转弯（快的时候是刻滑）；空中是转体</td></tr>
+    <tr><td>W　↑</td><td>压低加速，慢的时候蹬一脚；空中是抓板</td></tr>
+    <tr><td>S　↓</td><td>横板刹车</td></tr>
+    <tr><td>空格</td><td>按住蓄力，松开起跳（ollie）</td></tr>
+    <tr><td>E</td><td>在缆车下站上车；车上再按一次直接到站</td></tr>
+    <tr><td>M</td><td>雪场地图</td></tr>
+    <tr><td>T　X</td><td>跳到下一个时段 · 换天气</td></tr>
+    <tr><td>L</td><td>时间自己走 / 停住（1 分钟 = 1 小时，天黑后夜滑道开灯）</td></tr>
+    <tr><td>P</td><td>拍照模式</td></tr>
+    <tr><td>Q</td><td>画质：低 / 中 / 高</td></tr>
+    <tr><td>N</td><td>音乐开 / 关（暂停菜单里也有）</td></tr>
+    <tr><td>V</td><td>换视角：追随（默认，大跳时绕到逆光拍）/ 远景 / 第一人称 / 电影（右上角也有按钮）</td></tr>
+    <tr><td>G</td><td>操控：新手辅助（默认：自动顺着雪道、限速、自动绕树、撞树不摔）/ 专业（原始物理）</td></tr>
+    <tr><td>R</td><td>回到雪道起点</td></tr>
+    <tr><td>纯鼠标</td><td>按住左键：左右拖指方向，镜头立刻转过去，板子按真实刻滑弧线拐过去，越快弯越大，按住不动就保持方向，松手顺回雪道，往上推再松手起跳，往下拉刹车；空中左右拖转体，抓板自动；速度自动控制</td></tr>
+    <tr><td>手机</td><td>一根手指：左右拖指方向（同鼠标），往上推再松手起跳，往下拉刹车；空中左右拖转体，抓板自动</td></tr>
+  </table>
+  <div class="fine" id="credits"></div>
+</section>
+
+<script src="data.js"></script>
+<script src="rider.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
