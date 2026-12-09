@@ -435,7 +435,7 @@ void main(){
   col+=uSunCol*pow(max(dot(N,normalize(V+uSun)),0.),mix(8.,60.,gl))*mix(.02,.35,gl)*sh;   // 面料只有一点点光泽，头盔雪镜亮
   col+=uSunCol*hg(dot(-V,uSun),.5)*pow(1.-max(dot(N,V),0.),3.)*.5*soft*(1.-uNight);     // 逆光时衣服的绒边
   col+=vC.rgb*vec3(1.,.68,.40)*uRL*2.2*(.45+.55*max(N.y,0.));             // 夜滑灯照在人身上
-  if(vC.a>=2.) col=vC.rgb*(uSunCol*.2+uAmb*.3)+uSunCol*pow(max(dot(reflect(-V,N),uSun),0.),40.)*1.5+skyBase(reflect(-V,N))*.55;   // 镜面雪镜：反射天空
+  if(vC.a>=2.) col=vC.rgb*(uSunCol*.2+uAmb*.3)+uSunCol*pow(max(dot(reflect(-V,N),uSun),0.),40.)*1.5+skyBase(reflect(-V,N))*(.22+vC.rgb*1.5);   // 镜面雪镜：反射天空
   o=vec4(tm(fog(col,vP)),1.);
 }`;
 const bodyP = program(BODY_VS, BODY_FS);
@@ -446,8 +446,13 @@ uniform mat4 uVP; uniform mat4 uB[18]; uniform float uFl; out vec3 vP; out vec3 
 void main(){vec3 rp=aP; if(aC.a<.12&&uFl>0.) rp+=aN*sin(dot(aP,vec3(41.,23.,31.))+uTime*(11.+uFl*9.))*.006*uFl*(.6+.4*sin(aP.y*9.+uTime*3.));   // 宽松衣服被风吹得抖
   mat4 m=uB[aB.x]*aW.x+uB[aB.y]*aW.y+uB[aB.z]*aW.z+uB[aB.w]*aW.w; vec4 p=m*vec4(rp,1.); vP=p.xyz; vN=mat3(m)*aN; vJ=aC.a>5.?1.:0.; vC=vec4(aC.rgb,aC.a>5.?aC.a-10.:aC.a); vRest=aP; gl_Position=uVP*p;}`;
 // 人身上外套和裤子的分界按每个像素在静止姿势里的高度来切：衣摆是一条干净的线，不是三角形的锯齿或颜色渐变
-const RIDER_FS = BODY_FS.replace('in vec4 vC; out vec4 o;', 'in vec4 vC; in vec3 vRest; in float vJ; out vec4 o; uniform vec4 uJk,uPt; uniform float uHem;')
-  .replace('void main(){', 'void main(){ vec4 vC=vC; if(vJ>.999){ float hl=uHem-.005*cos(atan(vRest.x,vRest.z)); vC=vRest.y>hl?uJk:uPt; }');
+const RIDER_FS = BODY_FS.replace('in vec4 vC; out vec4 o;', 'in vec4 vC; in vec3 vRest; in float vJ; out vec4 o; uniform vec4 uJk,uPt,uJ2,uDs,uArm; uniform float uHem;')
+  .replace('void main(){', `void main(){ vec4 vC=vC; if(vJ>.999){ float hl=uHem-.005*cos(atan(vRest.x,vRest.z)); vC=uPt; if(vRest.y>hl){ vC=uJk; float ax=abs(vRest.x), d=uDs.x;   // 外套拼色，全部按静止姿势的位置逐像素切，边是干净的直线
+      if(d<.5){} else if(d<1.5){ if(vRest.y>uDs.y) vC=uJ2; }                                   // 1 上下拼：胸线以上（肩、袖子上半）换色
+      else if(d<2.5){ vec2 q=vec2(ax,vRest.y)-uArm.xy; if(dot(q,uArm.zw)>.05&&q.x*uArm.w-q.y*uArm.z<.065) vC=uJ2; }                                         // 2 撞色袖
+      else if(d<3.5){ if(vRest.y+vRest.x*.55>uDs.y) vC=uJ2; }                                    // 3 斜拼：一道斜线从一边肩膀划到另一边腰
+      else { if(vRest.y<uDs.y||abs(vRest.y-uDs.y-.16)<.022) vC=uJ2; } }                          // 4 下摆拼色 + 胸口一道细条
+    else if(uDs.z>.5&&vRest.x*sign(uDs.z)>0.&&abs(vRest.z-.02)<.028&&abs(vRest.x)>.10) vC=uJ2; }`);
 const riderP = program(RIDER_VS, RIDER_FS), riderDepthP = program(RIDER_VS, `void main(){}`);
 // 单板：板身有腰（sidecut）、中间微微拱起（camber）、板头板尾翘起（rocker），顶面印着图案；固定器有底板、高背、两条绑带
 // 板自己的坐标：x 沿板（+ 板头），y 向上，z 朝脚尖。颜色编号 10 板底 11/12 顶面两色 13 固定器 14 绑带 15 钢边
@@ -513,7 +518,7 @@ const RD = self.RIDER, rig = (() => {
 function riderColors(pal) { if (!rig || rig.pal === pal) return; rig.pal = pal;
   for (let i = 0; i < rig.nv; i++) { rig.Cv.set(pal[rig.K[i]], i * 4); if (i < rig.n0 && (rig.K[i] === 0 || rig.K[i] === 2)) rig.Cv[i * 4 + 3] += 10; }
   gl.bindBuffer(gl.ARRAY_BUFFER, rig.cb); gl.bufferData(gl.ARRAY_BUFFER, rig.Cv, gl.DYNAMIC_DRAW); }
-function riderDraw(pr) { if (!rig || !rig.on) return; if (pr.u.uJk) { gl.uniform4fv(pr.u.uJk, RPAL[0]); gl.uniform4fv(pr.u.uPt, RPAL[2]); gl.uniform1f(pr.u.uHem, RD.hem || 0); } if (pr.u.uFl) gl.uniform1f(pr.u.uFl, clamp(vlen(R.v) / 18, 0, 1.4) + (R.air ? .5 : 0)); gl.uniformMatrix4fv(pr.u['uB[0]'] || pr.u.uB, false, rig.M); gl.bindVertexArray(rig.vao); gl.drawElements(gl.TRIANGLES, rig.n, gl.UNSIGNED_SHORT, 0); }
+function riderDraw(pr) { if (!rig || !rig.on) return; if (pr.u.uJk) { gl.uniform4fv(pr.u.uJk, RPAL[0]); gl.uniform4fv(pr.u.uPt, RPAL[2]); if (pr.u.uJ2) { gl.uniform4fv(pr.u.uJ2, [...FIT.j2, .11]); gl.uniform4f(pr.u.uDs, FIT.d, FIT.y || .40, FIT.stripe || 0, 0); const sh = RD.joints['sh.L'], wr = RD.joints['wr.L'], al = Math.hypot(wr[0] - sh[0], wr[1] - sh[1]); gl.uniform4f(pr.u.uArm, sh[0], sh[1], (wr[0] - sh[0]) / al, (wr[1] - sh[1]) / al); } gl.uniform1f(pr.u.uHem, RD.hem || 0); } if (pr.u.uFl) gl.uniform1f(pr.u.uFl, clamp(vlen(R.v) / 18, 0, 1.4) + (R.air ? .5 : 0)); gl.uniformMatrix4fv(pr.u['uB[0]'] || pr.u.uB, false, rig.M); gl.bindVertexArray(rig.vao); gl.drawElements(gl.TRIANGLES, rig.n, gl.UNSIGNED_SHORT, 0); }
 const BMAX = 12000, bodyV = new Float32Array(BMAX * 10), bodyI = new Uint16Array(BMAX * 6), body = { nv: 0, ni: 0 };
 const bodyVao = gl.createVertexArray(); gl.bindVertexArray(bodyVao);
 const bodyVB = buf(gl.ARRAY_BUFFER, bodyV, gl.DYNAMIC_DRAW);
@@ -1340,14 +1345,24 @@ function stepRider(dt) {
 }
 // 单板：左脚在前（regular）横站在板上。骨架用真人的关节长度：脚踩在固定器上，膝盖、手肘用两段 IK 解出来
 const C = { board: [.06, .07, .09], boardTop: [.85, .62, .18], binding: [.03, .03, .035] };
-const OUTFITS = [[[.50, .085, .075], [.11, .14, .20]], [[.85, .38, .05], [.08, .09, .11]], [[.06, .30, .36], [.75, .72, .66]], [[.80, .76, .70], [.10, .12, .16]],
-  [[.14, .22, .48], [.34, .30, .24]], [[.55, .58, .12], [.09, .09, .10]], [[.62, .10, .32], [.16, .17, .20]]];   // 外套、裤子：每次打开随机一套
-const OUT = OUTFITS[Math.floor(Math.random() * OUTFITS.length)];
+// 每次打开随机一身。j 外套主色、j2 拼色、p 裤子、h 头盔、lens 镜片镀膜、face 护脸、d 拼色方式（见着色器）、y 拼色线高度、stripe 裤侧条（±1 哪条腿）
+const OUTFITS = [
+  { n: '夜行', j: [.030, .032, .038], j2: [.16, .17, .19], p: [.045, .047, .052], h: [.03, .03, .035], lens: [.95, .42, .10], face: [.03, .03, .035], d: 3, y: .36, stripe: 0, brd: 1 },
+  { n: '骨白', j: [.74, .71, .64], j2: [.05, .055, .06], p: [.05, .052, .058], h: [.05, .05, .055], lens: [.20, .55, .95], face: [.05, .05, .055], d: 1, y: .40, stripe: 0, brd: 3 },
+  { n: '苔绿', j: [.20, .26, .17], j2: [.62, .58, .46], p: [.50, .45, .34], h: [.10, .12, .09], lens: [.95, .35, .55], face: [.06, .07, .06], d: 2, stripe: 0, brd: 0 },
+  { n: '雾紫', j: [.40, .34, .52], j2: [.80, .78, .76], p: [.07, .07, .09], h: [.82, .81, .80], lens: [.55, .25, .95], face: [.07, .07, .09], d: 1, y: .40, stripe: 0, brd: 1 },
+  { n: '赤陶', j: [.62, .20, .06], j2: [.05, .05, .055], p: [.06, .06, .065], h: [.05, .05, .055], lens: [.85, .85, .90], face: [.05, .05, .055], d: 4, y: .10, stripe: 0, brd: 3 },
+  { n: '冰蓝', j: [.36, .52, .62], j2: [.04, .06, .12], p: [.04, .06, .12], h: [.84, .84, .82], lens: [.98, .70, .15], face: [.04, .06, .12], d: 3, y: .36, stripe: 0, brd: 2 },
+  { n: '芥黄', j: [.66, .46, .07], j2: [.10, .09, .08], p: [.12, .13, .09], h: [.09, .09, .08], lens: [.25, .85, .60], face: [.09, .09, .08], d: 2, stripe: 0, brd: 0 },
+  { n: '全白', j: [.80, .80, .78], j2: [.70, .16, .08], p: [.50, .51, .53], h: [.82, .82, .80], lens: [.15, .15, .18], face: [.06, .06, .07], d: 4, y: .10, stripe: 0, brd: 1 }];
+let FIT = OUTFITS[Math.floor(Math.random() * OUTFITS.length)];
 const BOARDS = [[[.92, .62, .14], [.10, .10, .12]], [[.85, .86, .88], [.70, .12, .10]], [[.12, .36, .42], [.90, .84, .70]], [[.10, .10, .12], [.95, .45, .10]]];
-const BRD = BOARDS[Math.floor(Math.random() * BOARDS.length)];
-const GAITER = [[.34, .35, .38, .03], [.62, .22, .16, .03], [.16, .30, .34, .03], [.55, .50, .42, .03]][Math.floor(Math.random() * 4)];   // 护脸：灰、砖红、墨绿、卡其随机
-const RPAL = [[...OUT[0], .11], [.10, .11, .13, .15], [...OUT[1], .02], [.06, .06, .07, .1], [.07, .07, .08, .3], GAITER,
-  [.86, .86, .83, .6], [...OUT[0].map(c => c * .8), .5], [.95, .55, .16, 2.9], [.12, .12, .13, .2], [.03, .03, .035, .5], [...BRD[0], .6], [...BRD[1], .6], [.05, .05, .055, .3], [.16, .16, .18, .25], [.55, .56, .58, .9]];
+const RPAL = [];
+function setFit(i) { if (i !== undefined) FIT = OUTFITS[((i % OUTFITS.length) + OUTFITS.length) % OUTFITS.length]; const BRD = BOARDS[FIT.brd], hGloss = FIT.h[0] > .5 ? .5 : .28;   // 白头盔亮面，深色头盔哑光
+  RPAL.length = 0; RPAL.push([...FIT.j, .11], [.045, .047, .052, .12], [...FIT.p, .02], [.05, .05, .055, .1], [.05, .05, .055, .3], [...FIT.face, .03],
+    [...FIT.h, hGloss], [.03, .03, .035, .4], [...FIT.lens, 2.9], [.10, .10, .11, .2], [.03, .03, .035, .5], [...BRD[0], .6], [...BRD[1], .6], [.05, .05, .055, .3], [.16, .16, .18, .25], [.55, .56, .58, .9]);
+  if (typeof rig !== 'undefined' && rig) rig.pal = null; }
+setFit();
 // 骨头：把静止姿势里的一个坐标框（原点 o，三轴 A）搬到摆好的姿势（原点 o2，三轴 A2）
 function boneM(k, o, A, o2, A2) { const m = rig.M, b = k * 16;
   for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[b + c * 4 + r] = A2[0][r] * A[0][c] + A2[1][r] * A[1][c] + A2[2][r] * A[2][c];
@@ -1539,6 +1554,9 @@ let Q = QUAL[qi], SHR = Q.shR, qPicked = false, perf = { t: 0, n: 0 };
 function setQualQuiet(i) { qi = i; Q = QUAL[i]; SHR = Q.shR; const b = $('p-q'); if (b) b.textContent = '画质：' + Q.name; }
 function setQual(i, auto) { qi = i; Q = QUAL[i]; SHR = Q.shR; if (!auto) { qPicked = true; try { localStorage.setItem('rusutsu.q', i); } catch (e) {} }
   cue('画质：' + Q.name + (auto ? '（帧率太低，自动降了一档，Q 可以改回）' : '')); cueT = 2.5; const b = $('p-q'); if (b) b.textContent = '画质：' + Q.name; }
+// 手机屏幕像素密度是 3 倍左右：以前最高只画到 2 倍、掉帧时降到 60%、低画质只有 1 倍，放大以后发糊。
+// 手机上改成：分辨率跟着屏幕走（高 3 倍 / 中 2.5 倍 / 低 2 倍），掉帧最多降到 80%，再不行降的是树、阴影这些细节，不是清晰度
+const MOB = matchMedia('(pointer: coarse)').matches, RSMIN = MOB ? .8 : .6, capDpr = () => MOB ? [2, 2.5, 3][qi] : Q.dpr;
 const YOTEI = [-8430, -10640];   // 羊蹄山顶在本地坐标里的位置（x 向东、z 向南）
 function frame(now, man) {   // man：测试脚本直接调（__ski.step），不靠浏览器的动画回调（窗口在后台时回调会停）
   if (man !== true) requestAnimationFrame(frame);
@@ -1546,15 +1564,15 @@ function frame(now, man) {   // man：测试脚本直接调（__ski.step），�
   const dt = T && T.fixed ? T.fixed : Math.min(.05, (now - (frame.t || now)) / 1000); frame.t = now; if (!paused) time += dt;   // fixed：测试脚本用固定步长逐帧回放
   if (T && T.pre && !paused) T.pre(dt);
   // 动态分辨率：按最近的帧时间在 60%~100% 之间连续调，掉帧先降分辨率，再不行才降画质档
-  if (!paused && dt > 0 && !perf.lock) { perf.ft = perf.ft ? perf.ft * .95 + dt * .05 : dt; if (perf.ft > 1 / 40) perf.rs = Math.max(.6, (perf.rs || 1) - dt * .25); else if (perf.ft < 1 / 57) perf.rs = Math.min(1, (perf.rs || 1) + dt * .08); }
-  const dpr = Math.min(devicePixelRatio || 1, Q.dpr) * Math.round((perf.rs || 1) * 10) / 10, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+  if (!paused && dt > 0 && !perf.lock) { perf.ft = perf.ft ? perf.ft * .95 + dt * .05 : dt; if (perf.ft > 1 / 40) perf.rs = Math.max(RSMIN, (perf.rs || 1) - dt * .25); else if (perf.ft < 1 / 57) perf.rs = Math.min(1, (perf.rs || 1) + dt * .08); }
+  const dpr = Math.min(devicePixelRatio || 1, capDpr()) * Math.round((perf.rs || 1) * 10) / 10, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
 
   // —— 时间往前走：白天 20 秒一小时，夜里 9 秒一小时，一整天大约五分半钟；帧率监测 ——
   if (!paused && env.flow && R.mode !== 'title') { const el = sunAt(env.clock).el; env.clock += dt / (el > -4 ? 20 : 9); if (env.clock >= 24) { env.clock -= 24; env.days = (env.days || 0) + 1; }
     frame.envT = (frame.envT || 0) + dt; if (frame.envT > .25) { frame.envT = 0; setEnv(false); } }
   bakeStep(12); skyTick(dt);
-  if (!paused && R.mode === 'ski' && !qPicked && qi > 0 && !perf.lock) { perf.t += dt; perf.n++; if (perf.t > 5) { if (perf.t / perf.n > 1 / 36 && (perf.rs || 1) <= .62) setQual(qi - 1, true); perf.t = perf.n = 0; } }
+  if (!paused && R.mode === 'ski' && !qPicked && qi > 0 && !perf.lock) { perf.t += dt; perf.n++; if (perf.t > 5) { if (perf.t / perf.n > 1 / 36 && (perf.rs || 1) <= RSMIN + .02) setQual(qi - 1, true); perf.t = perf.n = 0; } }
   if (cueT > 0) { cueT -= dt; if (cueT <= 0) { cueT = 0; cue(''); } }   // 提示到时间就收起来，不一直挂着
 
   // —— 更新 ——
@@ -1864,6 +1882,6 @@ if (coarse) { touchFirst = true; try { if (localStorage.getItem('rusutsu.q') ===
 
 setEnv();
 show('load', false); show('title', true);
-self.__ski = { step: n => { for (let i = 0; i < (n || 1); i++) frame(performance.now(), true); }, ctl, rig, settle: n => { for (let i = 0; i < n; i++) drawRider(); }, jump: () => { jumpQ = true; }, treeX, treeZ, hAt, cam: () => camPos, pdir, setAssist, stepRider, keys, R, env, D, sky, perf, setEnv, begin, photo, photoMode, setQual, treeCount, post, HDR, sakuraSpots, state: () => ({ mode: R.mode, x: R.x, y: R.y, z: R.z, kmh: (R.air ? Math.hypot(R.v[0], R.v[2]) : vlen(R.v)) * 3.6, air: R.air }) };
+self.__ski = { setFit, fits: OUTFITS, step: n => { for (let i = 0; i < (n || 1); i++) frame(performance.now(), true); }, ctl, rig, settle: n => { for (let i = 0; i < n; i++) drawRider(); }, jump: () => { jumpQ = true; }, treeX, treeZ, hAt, cam: () => camPos, pdir, setAssist, stepRider, keys, R, env, D, sky, perf, setEnv, begin, photo, photoMode, setQual, treeCount, post, HDR, sakuraSpots, state: () => ({ mode: R.mode, x: R.x, y: R.y, z: R.z, kmh: (R.air ? Math.hypot(R.v[0], R.v[2]) : vlen(R.v)) * 3.6, air: R.air }) };
 requestAnimationFrame(frame);
 })();
