@@ -976,7 +976,7 @@ const KEYS = [
   [6, [.02, .08, .36], [.86, .68, .46], [3.3, 1.95, .90], [.085, .18, .37]],
   [15, [.03, .13, .50], [.70, .80, .94], [3.0, 2.5, 1.9], [.11, .235, .46]],
   [30, [.09, .27, .74], [.68, .81, .97], [2.8, 2.6, 2.3], [.24, .385, .66]]];
-const env = { ti: 0, wi: Math.random() < .8 ? 0 : 1, clock: Math.random() * 24, flow: true, lights: 0, bakedSun: null, sun: [0, 1, 0], sunCol: [1, 1, 1], zen: [0, 0, 0], hor: [0, 0, 0], amb: [0, 0, 0], night: 0, exp: .8, fog: 0, snow: 0, cloud: 1, sea: 1, petal: 1 };
+const env = { ti: 0, wi: 0, clock: 7.6 + Math.random() * 6.4   /* 打开时是晴朗的白天：封面要看得见羊蹄山；开始滑以后时间和天气照常走 */, flow: true, lights: 0, bakedSun: null, sun: [0, 1, 0], sunCol: [1, 1, 1], zen: [0, 0, 0], hor: [0, 0, 0], amb: [0, 0, 0], night: 0, exp: .8, fog: 0, snow: 0, cloud: 1, sea: 1, petal: 1 };
 // —— 镜头不钻进东西里：缆车站木屋、树冠、标杆，碰到就从侧面推出去 ——
 const huts = [];
 function camPush(p) {
@@ -1163,9 +1163,18 @@ const parts = [], trail = []; let lastPiste = 0, sprayAcc = 0;
 function startAt(pi) {
   const p = D.pistes[pi], a = p.pts[0], b = p.pts[Math.min(2, p.pts.length - 1)], d = norm([b[0] - a[0], 0, b[1] - a[1]]);
   const off = Math.min(70, Math.hypot(b[0] - a[0], b[1] - a[1]) * .6);   // 离开缆车站房一段再出发
-  R.x = a[0] + d[0] * off; R.z = a[1] + d[2] * off; R.y = hAt(R.x, R.z); R.th = Math.atan2(d[0], d[2]);
+  R.x = a[0] + d[0] * off; R.z = a[1] + d[2] * off; R.th = Math.atan2(d[0], d[2]);
+  // 有些道（比如 Heavenly View）顶上是一长段 6° 左右的平台，出发后十几秒都只有十几公里时速。地形是真的不能改，
+  // 所以沿着雪道中线往前找：前 260 米（且不超过全长三分之一）里第一处坡度到 9° 的地方，就从那儿的坡顶出发
+  { let acc = 0, tot = 0; for (let i = 0; i + 1 < p.pts.length; i++) tot += Math.hypot(p.pts[i + 1][0] - p.pts[i][0], p.pts[i + 1][1] - p.pts[i][1]);
+    const lim = Math.min(260, tot / 3); let found = false;
+    for (let i = 0; i + 1 < p.pts.length && !found && acc < lim; i++) { const q0 = p.pts[i], q1 = p.pts[i + 1], L = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]) || 1;
+      for (let s = 0; s < L && acc + s < lim; s += 8) { if (acc + s < off) continue; const x = q0[0] + (q1[0] - q0[0]) * s / L, z = q0[1] + (q1[1] - q0[1]) * s / L, n = nAt(x, z), dir = [(q1[0] - q0[0]) / L, (q1[1] - q0[1]) / L];
+        if (n[0] * dir[0] + n[2] * dir[1] > .156) { R.x = x; R.z = z; R.th = Math.atan2(dir[0], dir[1]); found = true; break; } }
+      acc += L; } }
+  R.y = hAt(R.x, R.z);
   { const n = nAt(R.x, R.z); if (Math.hypot(n[0], n[2]) > .03) { const dl = Math.atan2(n[0], n[2]); R.th = dl + clamp(wrapA(R.th - dl), -.6, .6); } }   // 出发时板头朝下山偏一点，像真人站起来滑出去
-  R.v = [Math.sin(R.th) * 4, 0, Math.cos(R.th) * 4]; R.sw = false; R.steer = 0; ctl.aim = NaN; R.air = false; R.fall = 0; R.top = R.y; R.mode = 'ski'; lastPiste = pi; R.piste = pi; if (trail.length) trail.push([NaN]); camPos = null;
+  R.v = [Math.sin(R.th) * 5.5, 0, Math.cos(R.th) * 5.5]; R.sw = false; R.steer = 0; ctl.aim = NaN; R.air = false; R.fall = 0; R.top = R.y; R.mode = 'ski'; lastPiste = pi; R.piste = pi; if (trail.length) trail.push([NaN]); camPos = null;
 }
 function spray(n, pos, vel, spread, size) {
   for (let i = 0; i < n && parts.length < PMAX; i++) parts.push({ p: [pos[0] + (Math.random() - .5) * .4, pos[1] + Math.random() * .2, pos[2] + (Math.random() - .5) * .4],
@@ -1279,6 +1288,7 @@ function stepRider(dt) {
     vf += af * dt; const dv = res * dt; vf = Math.abs(vf) <= dv ? 0 : vf - Math.sign(vf) * dv;
     if (vf * sw < -2) R.sw = !R.sw;                                       // 往板尾那头滑了：就是反脚（switch）
     vs += (dot(gt, S) - vs * 7) * dt;                                      // 板刃咬住雪，侧滑很快被吃掉
+    if (R.brake > .6 && Math.abs(vf) < .8 && R.fall <= 0) { vf = 0; vs = 0; }   // 一直拉着刹车：横板立刃真的停住（以前会以 0.5 公里时速一直往下蹭）
     const slip = Math.abs(vs) + bk * Math.abs(vf) * .5 + (R.skid || 0) * .5 + Math.abs(R.edge || 0) * Math.abs(vf) * .08;
     const pi = clamp(Math.round((R.x - DET.x0) / CELL), 0, NX - 1) + clamp(Math.round((R.z - DET.z0) / CELL), 0, NZ - 1) * NX, powder = pisteD[pi] > 2 ? 2.2 : 1;
     // 每秒扬起多少团雪：刻滑、刹车时一大片，道外粉雪里直着滑也拖一条
@@ -1529,6 +1539,7 @@ let Q = QUAL[qi], SHR = Q.shR, qPicked = false, perf = { t: 0, n: 0 };
 function setQualQuiet(i) { qi = i; Q = QUAL[i]; SHR = Q.shR; const b = $('p-q'); if (b) b.textContent = '画质：' + Q.name; }
 function setQual(i, auto) { qi = i; Q = QUAL[i]; SHR = Q.shR; if (!auto) { qPicked = true; try { localStorage.setItem('rusutsu.q', i); } catch (e) {} }
   cue('画质：' + Q.name + (auto ? '（帧率太低，自动降了一档，Q 可以改回）' : '')); cueT = 2.5; const b = $('p-q'); if (b) b.textContent = '画质：' + Q.name; }
+const YOTEI = [-8430, -10640];   // 羊蹄山顶在本地坐标里的位置（x 向东、z 向南）
 function frame(now, man) {   // man：测试脚本直接调（__ski.step），不靠浏览器的动画回调（窗口在后台时回调会停）
   if (man !== true) requestAnimationFrame(frame);
   const T = self.__ski; if (man !== true && T && T.gate !== undefined) { if (T.gate <= 0) return; T.gate--; }
@@ -1540,10 +1551,10 @@ function frame(now, man) {   // man：测试脚本直接调（__ski.step），�
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
 
   // —— 时间往前走：白天 20 秒一小时，夜里 9 秒一小时，一整天大约五分半钟；帧率监测 ——
-  if (!paused && env.flow) { const el = sunAt(env.clock).el; env.clock += dt / (el > -4 ? 20 : 9); if (env.clock >= 24) { env.clock -= 24; env.days = (env.days || 0) + 1; }
+  if (!paused && env.flow && R.mode !== 'title') { const el = sunAt(env.clock).el; env.clock += dt / (el > -4 ? 20 : 9); if (env.clock >= 24) { env.clock -= 24; env.days = (env.days || 0) + 1; }
     frame.envT = (frame.envT || 0) + dt; if (frame.envT > .25) { frame.envT = 0; setEnv(false); } }
   bakeStep(12); skyTick(dt);
-  if (!paused && R.mode === 'ski' && !qPicked && qi > 0 && !perf.lock) { perf.t += dt; perf.n++; if (perf.t > 5) { if (perf.t / perf.n > 1 / 28 && (perf.rs || 1) <= .62) setQual(qi - 1, true); perf.t = perf.n = 0; } }
+  if (!paused && R.mode === 'ski' && !qPicked && qi > 0 && !perf.lock) { perf.t += dt; perf.n++; if (perf.t > 5) { if (perf.t / perf.n > 1 / 36 && (perf.rs || 1) <= .62) setQual(qi - 1, true); perf.t = perf.n = 0; } }
   if (cueT > 0) { cueT -= dt; if (cueT <= 0) { cueT = 0; cue(''); } }   // 提示到时间就收起来，不一直挂着
 
   // —— 更新 ——
@@ -1559,9 +1570,11 @@ function frame(now, man) {   // man：测试脚本直接调（__ski.step），�
   // —— 镜头 ——
   let eye, tgt;
   if (R.mode === 'title') {                         // 站在山顶，朝太阳那边慢慢摇镜：逆光、云海、远山
-    const sy = Math.atan2(env.sun[0], env.sun[2]), a = sy + .55 + Math.sin(time * .045) * .32, c = [760, 0, 2250];
+    // 封面：从伊索拉山顶望向西北 16 公里外的羊蹄山（真实方位：北纬 42.8267、东经 140.8114，海拔 1898 米），镜头在它左右慢慢摇
+    const c = [760, 0, 2250], ya = Math.atan2(YOTEI[0] - c[0], YOTEI[1] - c[2]), ar = innerWidth / Math.max(1, innerHeight),
+      a = ya + .10 * clamp((ar - .8) / .5, 0, 1) + Math.sin(time * .045) * .16 * clamp(ar / 1.33, .25, 1);   // 手机竖屏画面窄：山放正中、少摇一点、视角放宽，整座山都在画面里
     eye = [c[0] - Math.sin(a) * 260, 0, c[2] - Math.cos(a) * 260]; eye[1] = Math.max(hAt(eye[0], eye[2]) + 70, 1060);
-    tgt = [eye[0] + Math.sin(a) * 1000, eye[1] - 120, eye[2] + Math.cos(a) * 1000]; fov = .95; }
+    tgt = [eye[0] + Math.sin(a) * 1000, eye[1] - 28, eye[2] + Math.cos(a) * 1000]; fov = .72 / clamp(ar, .55, 1); }
   else if (R.mode === 'lift') { const p = R.lift.at(R.ls), d = R.lift.dir, yaw = Math.atan2(d[0], d[1]) + lookYaw, pt = -.12 + lookPitch; eye = [p[0], p[1] - 2.6, p[2]]; tgt = add(eye, [Math.sin(yaw) * Math.cos(pt), Math.sin(pt), Math.cos(yaw) * Math.cos(pt)]); fov = 1.08; camPos = null; }
   else {
     const vh = Math.hypot(R.v[0], R.v[2]); let hd = vh > 3 ? Math.atan2(R.v[0], R.v[2]) : travelTh();
